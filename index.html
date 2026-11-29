@@ -342,7 +342,7 @@ const kidOf=id=>S.kids.find(k=>k.id===id);
 const suggest=n=>{for(const[r,e]of KW)if(r.test(n))return e;return null};
 /* 💳 결제일: a.pay={day:1~31|'e'(말일),amt,how}, a.paid=['2026-10',…] */
 const ymOf=s=>s.slice(0,7);
-function payDate(a,y,m){const p=a.pay;if(!p||!p.day)return null;const last=new Date(y,m+1,0).getDate();const d=p.day==='e'?last:Math.min(+p.day,last);return y+'-'+pad(m+1)+'-'+pad(d)}
+function payDate(a,y,m){const p=a.pay;if(!p||!p.day)return null;const last=new Date(y,m+1,0).getDate();const d=p.day==='e'?last:Math.min(+p.day,last);const r=y+'-'+pad(m+1)+'-'+pad(d);return paused(a,r)?null:r}
 function payOn(s){const d=pd(s);return visAcads().filter(a=>payDate(a,d.getFullYear(),d.getMonth())===s)}
 const isPaid=(a,s)=>(a.paid||[]).includes(ymOf(s));
 const payTxt=a=>a.pay&&a.pay.day?('매달 '+(a.pay.day==='e'?'말일':a.pay.day+'일')):'';
@@ -390,11 +390,13 @@ function eventsOn(d){const out=[];const A=visAbs();
   A.forEach(x=>{if(x.date===d)out.push({k:'ab',x})});mkList(A).forEach(o=>{if(o.d===d)out.push({k:'mk',x:o.x,o})});
   return out}
 function regularOn(d){const w=pd(d).getDay(),M=S.moves||[],ab=id=>visAbs().some(x=>x.acad===id&&x.date===d);
-  const base=visAcads().filter(a=>(a.days||[]).includes(w)&&!(a.start&&d<a.start)&&!overMonth(a,d)&&!ab(a.id)&&!M.some(m=>m.acad===a.id&&m.from===d));
+  const base=visAcads().filter(a=>(a.days||[]).includes(w)&&!(a.start&&d<a.start)&&!overMonth(a,d)&&!paused(a,d)&&!ab(a.id)&&!M.some(m=>m.acad===a.id&&m.from===d));
   const inn=M.filter(m=>m.to===d&&!ab(m.acad)).map(m=>{const a=visAcads().find(x=>x.id===m.acad);return a?{...a,mv:m}:null}).filter(Boolean);
   return base.concat(inn)}
 // 월 N회 학원: 그 달에서 N번째를 넘는 요일 수업(예: 다섯째 일요일)은 정규 수업이 아니다
 function occN(a,d){const t=pd(d);let n=0;for(let i=1;i<=t.getDate();i++){const x=new Date(t.getFullYear(),t.getMonth(),i),xs=ds(x);if((a.days||[]).includes(x.getDay())&&!(a.start&&xs<a.start))n++}return n}
+// ⏸️ 잠시 쉬기: pause.from~pause.to(비면 다시 갈 날 미정) 동안 정규 수업·결제일을 빼기
+const paused=(a,d)=>!!(a.pause&&a.pause.from&&d>=a.pause.from&&(!a.pause.to||d<=a.pause.to));
 const overMonth=(a,d)=>a.perM>0&&occN(a,d)>a.perM;
 const movedAway=d=>(S.moves||[]).filter(m=>m.from===d&&m.to!==d).map(m=>({m,a:visAcads().find(x=>x.id===m.acad)})).filter(o=>o.a);
 function pendHTML(big){const A=visAbs(),t=today();
@@ -515,7 +517,7 @@ function renderAc(){const L=visAcads();
   let h=`<div class="card"><h3>🏫 우리 학원 <small>눌러서 고치기 · 빨간 숫자 = 밀린 보강</small></h3><div class="acgrid">`;
   h+=L.map(a=>{const ab=S.abs.filter(x=>x.acad===a.id),w=ab.filter(x=>status(x)==='wait').length;
     const k=S.kids.length>1?kidOf(a.kid):null;
-    return `<button class="acc" style="--c:${a.color}" data-ac="${a.id}">${w?`<span class="cnt">${w}</span>`:''}<div class="ic">${a.ico}</div><b>${esc(a.name)}</b>${a.noMk?'<div class="dd" style="color:#999">🚫 보강 없음</div>':''}${a.place?`<div class="dd">📍 ${esc(a.place)}</div>`:""}${payTxt(a)?`<div class="dd">💳 ${payTxt(a)}${a.pay.amt?' · '+esc(a.pay.amt):''}</div>`:''}${k?`<div class="kd">${k.em} ${esc(k.name)}</div>`:''}<div class="dd">${(a.days||[]).length?(a.days.slice().sort().map(i=>DOW[i]).join('·')):'요일 미정'}${a.time?' '+esc(a.time):''}</div>${a.start&&a.start>today()?`<div class="dd">🌱 ${fmt(a.start)}부터</div>`:''}<div class="dd">결강 ${ab.length} · 보강 완료 ${ab.filter(x=>status(x)==='done').length}</div>${a.tt?`<span class="ttb" data-tt="${a.id}">📷 시간표 보기</span>`:''}</button>`}).join('');
+    return `<button class="acc" style="--c:${a.color}" data-ac="${a.id}">${w?`<span class="cnt">${w}</span>`:''}<div class="ic">${a.ico}</div><b>${esc(a.name)}</b>${a.noMk?'<div class="dd" style="color:#999">🚫 보강 없음</div>':''}${a.place?`<div class="dd">📍 ${esc(a.place)}</div>`:""}${payTxt(a)?`<div class="dd">💳 ${payTxt(a)}${a.pay.amt?' · '+esc(a.pay.amt):''}</div>`:''}${k?`<div class="kd">${k.em} ${esc(k.name)}</div>`:''}<div class="dd">${(a.days||[]).length?(a.days.slice().sort().map(i=>DOW[i]).join('·')):'요일 미정'}${a.time?' '+esc(a.time):''}</div>${a.start&&a.start>today()?`<div class="dd">🌱 ${fmt(a.start)}부터</div>`:''}${a.pause&&a.pause.from&&!(a.pause.to&&a.pause.to<today())?`<div class="dd" style="color:#8a6d3b">⏸️ ${fmt(a.pause.from)}부터 ${a.pause.to?fmt(a.pause.to)+'까지 ':''}쉬어요</div>`:''}<div class="dd">결강 ${ab.length} · 보강 완료 ${ab.filter(x=>status(x)==='done').length}</div>${a.tt?`<span class="ttb" data-tt="${a.id}">📷 시간표 보기</span>`:''}</button>`}).join('');
   h+=`<button class="acc add" id="addAc"><span>➕</span>학원 추가</button></div>`;
   if(!S.acads.length)h+=`<p class="note" style="margin-top:12px">👋 처음이죠? <b>학원 추가</b>를 눌러 다니는 학원을 넣어 주세요. 이름을 쓰면 귀여운 아이콘이 저절로 골라져요. 요일을 넣으면 달력에 원래 수업이 연하게 보여요.</p>`;
   h+=`</div>`;
@@ -674,6 +676,8 @@ function openAc(id){
     <div class="lbl">🔢 한 달에 몇 번? <span class="note">(넘치는 날은 달력에 안 나와요)</span></div><div class="chips">${[0,4,8,12].map(n=>`<button class="chip ${(a.perM||0)===n?'on':''}" data-pm="${n}">${n?'월 '+n+'회':'정해진 횟수 없음'}</button>`).join('')}</div>
     ${a.perM?`<p class="note">예) 월 ${a.perM}회 · 요일 수업이 ${a.perM}번을 넘는 달은 ${a.perM+1}번째부터 쉬는 날로 봐요.</p>`:''}
     <div class="lbl">🌱 처음 가는 날 (선택) <span class="note">(이 날 전에는 달력에 안 보여요)</span></div><div class="payrow"><input class="inp" type="date" id="fs" value="${a.start||''}">${a.start?'<button class="chip" id="fsx">처음부터 다녔어요</button>':''}</div>
+    <div class="lbl">⏸️ 잠시 쉬기 (선택) <span class="note">(이 동안은 달력에 수업·결제일이 안 나와요)</span></div><div class="payrow"><input class="inp" type="date" id="fz1" value="${(a.pause||{}).from||''}"><span>~</span><input class="inp" type="date" id="fz2" value="${(a.pause||{}).to||''}"></div>
+    ${a.pause&&a.pause.from?`<p class="note">${a.pause.to?'':'끝나는 날을 비워 두면 다시 갈 때까지 계속 쉬어요. '}<button class="chip" id="fzx">▶️ 다시 다녀요 (쉬기 지우기)</button></p>`:''}
     <div class="lbl">⭐ 결강하면 보강이 있나요?</div><div class="chips"><button class="chip ${!a.noMk?'on':''}" data-nm="0">⭐ 보강 해 줘요</button><button class="chip ${a.noMk?'on':''}" data-nm="1">🚫 보강 없는 학원</button></div>
     ${a.noMk?'<p class="note">결강만 기록하고, 「보강 잡아야 해요」 알림에는 안 나와요.</p>':''}
     <div class="lbl">💳 결제일 (선택) <span class="note">(달력에 💳로 보이고, 다가오면 알려 줘요)</span></div>
@@ -702,6 +706,8 @@ function openAc(id){
     document.querySelectorAll('[data-dw]').forEach(b=>b.onclick=()=>{const i=+b.dataset.dw;a.days=a.days.includes(i)?a.days.filter(x=>x!==i):[...a.days,i];draw()});
     document.querySelectorAll('[data-kid]').forEach(b=>b.onclick=()=>{a.kid=b.dataset.kid;draw()});
     document.querySelectorAll('[data-nm]').forEach(b=>b.onclick=()=>{a.noMk=b.dataset.nm==='1';draw()});
+    const pz=()=>{const f=$('#fz1').value,t=$('#fz2').value;const had=!!(a.pause&&a.pause.from);a.pause=f?{from:f,to:t&&t>=f?t:''}:null;if(!a.pause)delete a.pause;if(had!==!!a.pause)draw()};$('#fz1').onchange=pz;$('#fz2').onchange=pz;
+    const fzx=$('#fzx');if(fzx)fzx.onclick=()=>{delete a.pause;draw()};
     document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{a.perM=+b.dataset.pm;draw()});
     const pickT=()=>pickPhoto(async fl=>{a._big=await fitImg(fl);a._th=await shrink(fl,240,.7);a._rm=false;draw()});
     $('#ttp').onclick=()=>{if(a._th||a.tt){if(a._big)return;openTT(a.id)}else pickT()};
@@ -977,7 +983,7 @@ async function copyTxt(t,msg){try{await navigator.clipboard.writeText(t);toast(m
 $('#kakao').onclick=openShare;
 
 /* ---------- 새 버전 자동 반영 ---------- */
-const APPVER='20261129a';
+const APPVER='20261129b';
 let verBusy=false;
 async function checkVer(auto){if(verBusy)return;verBusy=true;try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/const APPVER='([^']+)'/);
   if(m&&m[1]!==APPVER){if(auto&&($('#ov').classList.contains('on')||document.activeElement?.tagName==='INPUT'))return;await new Promise(r=>setTimeout(r,900));location.reload();return true}}catch(e){}finally{verBusy=false}return false}
