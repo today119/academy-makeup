@@ -342,10 +342,26 @@ const kidOf=id=>S.kids.find(k=>k.id===id);
 const suggest=n=>{for(const[r,e]of KW)if(r.test(n))return e;return null};
 /* 💳 결제일: a.pay={day:1~31|'e'(말일),amt,how}, a.paid=['2026-10',…] */
 const ymOf=s=>s.slice(0,7);
-function payDate(a,y,m){const p=a.pay;if(!p||!p.day)return null;const last=new Date(y,m+1,0).getDate();const d=p.day==='e'?last:Math.min(+p.day,last);const r=y+'-'+pad(m+1)+'-'+pad(d);return paused(a,r)?null:r}
-function payOn(s){const d=pd(s);return visAcads().filter(a=>payDate(a,d.getFullYear(),d.getMonth())===s)}
+function payDate(a,y,m){const p=a.pay;if(!p||p.mode==='n'||!p.day)return null;const last=new Date(y,m+1,0).getDate();const d=p.day==='e'?last:Math.min(+p.day,last);const r=y+'-'+pad(m+1)+'-'+pad(d);return paused(a,r)?null:r}
+function payOn(s){const d=pd(s);return visAcads().filter(a=>payDate(a,d.getFullYear(),d.getMonth())===s||(isPack(a)&&(packInfo(a)||{}).due===s))}
+/* 🎫 횟수권: a.pay={mode:'n',n:10,from:'이번 회차 첫 수업 날',amt,how,prev:되돌리기용 옛 from}
+   수업 1회 = 정규 수업(옮긴 수업 포함, 결강한 날 빼기) + 보강 간 날 */
+const isPack=a=>!!(a.pay&&a.pay.mode==='n');
+let _pk={};
+function packInfo(a){if(!isPack(a))return null;const p=a.pay,N=Math.max(1,+p.n||10),from=p.from||a.start||today();
+  const key=a.id+'|'+from+'|'+N+'|'+today();if(_pk[key])return _pk[key];
+  const M=S.moves||[],AB=S.abs.filter(x=>x.acad===a.id),mk=mkList(AB).map(o=>o.d),L=[];
+  for(let i=0;i<500&&L.length<=N;i++){const d=addDays(from,i);
+    if(!AB.some(x=>x.date===d)){
+      if((a.days||[]).includes(pd(d).getDay())&&!(a.start&&d<a.start)&&!overMonth(a,d)&&!paused(a,d)&&!M.some(m=>m.acad===a.id&&m.from===d&&m.to!==d))L.push(d);
+      M.forEach(m=>{if(m.acad===a.id&&m.to===d&&m.from!==d)L.push(d)})}
+    mk.forEach(x=>{if(x===d)L.push(d)})}
+  const t=today(),used=L.filter(d=>d<=t).length;
+  return _pk[key]={N,from,L:L.slice(0,N),used:Math.min(used,N),over:Math.max(0,used-N),left:Math.max(0,N-used),last:L[N-1]||'',due:L[N]||''}}
+function packPay(a){const k=packInfo(a);a.pay.prev=a.pay.from||'';a.pay.from=k.last?addDays(k.last,1):today();_pk={};toast(`💳 ${a.name} 새 ${k.N}회 시작!`)}
+const packNo=(a,d)=>{const k=packInfo(a);if(!k)return 0;const i=k.L.indexOf(d);return i<0?0:i+1};
 const isPaid=(a,s)=>(a.paid||[]).includes(ymOf(s));
-const payTxt=a=>a.pay&&a.pay.day?('매달 '+(a.pay.day==='e'?'말일':a.pay.day+'일')):'';
+const payTxt=a=>isPack(a)?((+a.pay.n||10)+'회마다'):a.pay&&a.pay.day?('매달 '+(a.pay.day==='e'?'말일':a.pay.day+'일')):'';
 function visAcads(){return S.acads.filter(a=>kid==='all'||a.kid===kid)}
 function visAbs(){const ids=new Set(visAcads().map(a=>a.id));return S.abs.filter(x=>ids.has(x.acad))}
 const noMk=x=>{const a=acOf(x.acad);return !!(a&&a.noMk)};
@@ -367,7 +383,7 @@ const ST={wait:['보강 대기','t-wait'],plan:['보강 예정','t-plan'],done:[
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),1900)}
 
 /* ---------- render ---------- */
-function render(){gClean();save();renderKids();renderSum();
+function render(){_pk={};gClean();save();renderKids();renderSum();
   document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===tab));
   {const w=visAbs().filter(x=>status(x)==='wait').length,lb=$('#tabs [data-t=list]');lb.innerHTML='📋 보강 목록'+(w?`<span class="tb">${w}</span>`:'')}
   if(!S.acads.length&&tab!=='ac'){tab='ac'}
@@ -434,6 +450,7 @@ function renderCal(){
   renderDay();
   const gw=$('#goW');if(gw)gw.onclick=()=>{tab='list';render();scrollTo(0,0)};
   document.querySelectorAll('[data-payd]').forEach(b=>b.onclick=()=>{selDay=b.dataset.payd;openDay(selDay)});
+  bindPk(document);
 }
 function miniPend(){const A=visAbs(),n=A.filter(x=>status(x)==='wait').length;
   const e=new Date();e.setDate(e.getDate()+7);const es=ds(e);
@@ -446,8 +463,12 @@ function miniPend(){const A=visAbs(),n=A.filter(x=>status(x)==='wait').length;
   const late=P.filter(x=>x.s<t),up=P.filter(x=>x.s>=t);
   if(late.length)h+=`<div class="soon pay late">💳 결제했나요? · `+late.map(({a,s})=>`<span>${a.ico} ${esc(a.name)} <b>${fmt(s)}</b></span>`).join('')+` <button class="sbtn" data-payd="${late[0].s}">확인하기</button></div>`;
   if(up.length)h+=`<div class="soon pay">💳 곧 결제 · `+up.map(({a,s})=>`<span>${a.ico} ${esc(a.name)} <b>${fmt(s)}</b> ${dday(s)}${a.pay.amt?' · '+esc(a.pay.amt):''}</span>`).join('')+`</div>`;
+  visAcads().filter(isPack).forEach(a=>{const k=packInfo(a);
+    if(k.left===0)h+=`<div class="soon pay late">🎫 ${a.ico} ${esc(a.name)} ${k.N}회 다 썼어요${k.over?` <small>(+${k.over}회 더 감)</small>`:''} · 결제했나요? <button class="sbtn" data-pk="${a.id}">✅ 결제했어요</button></div>`;
+    else if(k.left<=2)h+=`<div class="soon pay">🎫 곧 결제 · ${a.ico} ${esc(a.name)} <b>${k.left}회 남음</b> (${k.used}/${k.N})${k.due?' · 다음 결제 '+fmt(k.due)+' 예상':''}${a.pay.amt?' · '+esc(a.pay.amt):''}</div>`});
   if(soon.length)h+=`<div class="soon">⭐ 곧 보강 · `+soon.map(o=>`<span>${soonSpan(o)}</span>`).join('')+`</div>`;
   return h}
+function bindPk(box,d){box.querySelectorAll('[data-pk]').forEach(b=>{if(b._pk)return;b._pk=1;b.onclick=()=>{const a=acOf(b.dataset.pk);if(!a||!isPack(a))return;packPay(a);render();if(d&&$('#ov').classList.contains('on'))openDay(d)}})}
 function openDay(d){openSheet(`<h2>📅 이 날 일정<button class="x">✕</button></h2><div id="dayPop"></div>`);renderDay($('#dayPop'),d)}
 function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
   const ev=eventsOn(d),rg=regularOn(d);
@@ -456,8 +477,8 @@ function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
   ev.forEach(e=>h+=itemHTML(e.x,e.k,e.o));
   rg.forEach(a=>h+=a.mv&&a.mv.to===a.mv.from?`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>⏰ 이 날만 <b>${esc(a.mv.time)}</b></div><div class="mvn">원래 ${a.time?esc(a.time):'시간'}</div></div><div class="acts"><button class="sbtn" data-tm2="${a.mv.id}">⏰ 시간 고치기</button><button class="sbtn gr" data-un="${a.mv.id}">↩️ 원래대로</button></div></div>`
     :a.mv?`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>🔀 옮긴 수업${(a.mv.time||a.time)?' · '+esc(a.mv.time||a.time):''}</div><div class="mvn">원래 ${fmt(a.mv.from)} 수업</div></div><div class="acts"><button class="sbtn" data-mv2="${a.mv.id}">🔀 다시 옮기기</button><button class="sbtn gr" data-un="${a.mv.id}">↩️ 원래대로</button></div></div>`
-    :`<div class="item" style="--c:${a.color};opacity:.85"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>원래 수업${timeOf(a,pd(d).getDay())?' · '+esc(timeOf(a,pd(d).getDay())):''}</div></div><div class="acts"><button class="sbtn" data-tm="${a.id}">⏰ 시간만</button><button class="sbtn" data-mv="${a.id}">🔀 다른 날로</button><button class="sbtn gr" data-q="${a.id}">못 가요</button></div></div>`);
-  payOn(d).forEach(a=>{const pdn=isPaid(a,d);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 결제일${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div>${pdn?'<div class="mvn" style="color:#2f9a55">✅ 이번 달 결제 끝</div>':''}</div><button class="sbtn ${pdn?'gr':'y'}" data-pay="${a.id}">${pdn?'↩️ 안 했어요':'✅ 결제했어요'}</button></div>`});
+    :`<div class="item" style="--c:${a.color};opacity:.85"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>원래 수업${timeOf(a,pd(d).getDay())?' · '+esc(timeOf(a,pd(d).getDay())):''}${packNo(a,d)?` · 🎫 ${packNo(a,d)}/${packInfo(a).N}회째`:''}</div></div><div class="acts"><button class="sbtn" data-tm="${a.id}">⏰ 시간만</button><button class="sbtn" data-mv="${a.id}">🔀 다른 날로</button><button class="sbtn gr" data-q="${a.id}">못 가요</button></div></div>`);
+  payOn(d).forEach(a=>{if(isPack(a)){const k=packInfo(a);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 새 ${k.N}회 결제 예상${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div><div class="mvn">지금 ${k.N}회권 ${k.used}/${k.N}회 · 마지막 ${fmt(k.last)}</div></div><button class="sbtn y" data-pk="${a.id}">✅ 결제했어요</button></div>`;return}const pdn=isPaid(a,d);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 결제일${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div>${pdn?'<div class="mvn" style="color:#2f9a55">✅ 이번 달 결제 끝</div>':''}</div><button class="sbtn ${pdn?'gr':'y'}" data-pay="${a.id}">${pdn?'↩️ 안 했어요':'✅ 결제했어요'}</button></div>`});
   movedAway(d).forEach(({m,a})=>h+=`<div class="item" style="--c:${a.color};opacity:.6"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div class="mvn">🔀 ${fmt(m.to)}${m.time?' '+esc(m.time):''}로 옮겼어요</div></div><button class="sbtn gr" data-un="${m.id}">↩️ 원래대로</button></div>`);
   box.innerHTML=h;
   box.querySelector('[data-a=ab]').onclick=()=>openAbs(null,{date:d});
@@ -469,6 +490,7 @@ function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
   box.querySelectorAll('[data-mv2]').forEach(b=>b.onclick=()=>{const m=S.moves.find(x=>x.id===b.dataset.mv2);if(m)openMove(m.acad,m.from,m)});
   box.querySelectorAll('[data-un]').forEach(b=>b.onclick=()=>{const m=S.moves.find(x=>x.id===b.dataset.un);S.moves=S.moves.filter(x=>x.id!==b.dataset.un);toast('↩️ 원래 날짜로 돌렸어요');render();if(m&&$('#ov').classList.contains('on'))openDay(d)});
   box.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{const a=acOf(b.dataset.pay),k=ymOf(d);a.paid=a.paid||[];if(a.paid.includes(k)){a.paid=a.paid.filter(x=>x!==k);toast('↩️ 결제 표시를 지웠어요')}else{a.paid.push(k);a.paid=a.paid.slice(-24);toast(`💳 ${a.name} ${+k.slice(5)}월 결제 끝!`)}render();if($('#ov').classList.contains('on'))openDay(d)});
+  bindPk(box,d);
   bindItems(box);
 }
 function kidTag(a){if(S.kids.length<2||kid!=='all')return'';const k=kidOf(a.kid);return k?`<span class="tag t-none">${k.em} ${esc(k.name)}</span>`:''}
@@ -517,7 +539,7 @@ function renderAc(){const L=visAcads();
   let h=`<div class="card"><h3>🏫 우리 학원 <small>눌러서 고치기 · 빨간 숫자 = 밀린 보강</small></h3><div class="acgrid">`;
   h+=L.map(a=>{const ab=S.abs.filter(x=>x.acad===a.id),w=ab.filter(x=>status(x)==='wait').length;
     const k=S.kids.length>1?kidOf(a.kid):null;
-    return `<button class="acc" style="--c:${a.color}" data-ac="${a.id}">${w?`<span class="cnt">${w}</span>`:''}<div class="ic">${a.ico}</div><b>${esc(a.name)}</b>${a.noMk?'<div class="dd" style="color:#999">🚫 보강 없음</div>':''}${a.place?`<div class="dd">📍 ${esc(a.place)}</div>`:""}${payTxt(a)?`<div class="dd">💳 ${payTxt(a)}${a.pay.amt?' · '+esc(a.pay.amt):''}</div>`:''}${k?`<div class="kd">${k.em} ${esc(k.name)}</div>`:''}<div class="dd">${(a.days||[]).length?(a.days.slice().sort().map(i=>DOW[i]).join('·')):'요일 미정'}${a.time?' '+esc(a.time):''}</div>${a.start&&a.start>today()?`<div class="dd">🌱 ${fmt(a.start)}부터</div>`:''}${a.pause&&a.pause.from&&!(a.pause.to&&a.pause.to<today())?`<div class="dd" style="color:#8a6d3b">⏸️ ${fmt(a.pause.from)}부터 ${a.pause.to?fmt(a.pause.to)+'까지 ':''}쉬어요</div>`:''}<div class="dd">결강 ${ab.length} · 보강 완료 ${ab.filter(x=>status(x)==='done').length}</div>${a.tt?`<span class="ttb" data-tt="${a.id}">📷 시간표 보기</span>`:''}</button>`}).join('');
+    return `<button class="acc" style="--c:${a.color}" data-ac="${a.id}">${w?`<span class="cnt">${w}</span>`:''}<div class="ic">${a.ico}</div><b>${esc(a.name)}</b>${a.noMk?'<div class="dd" style="color:#999">🚫 보강 없음</div>':''}${a.place?`<div class="dd">📍 ${esc(a.place)}</div>`:""}${payTxt(a)?`<div class="dd">💳 ${payTxt(a)}${a.pay.amt?' · '+esc(a.pay.amt):''}</div>`:''}${isPack(a)?(k=>`<div class="dd" style="color:${k.left?'#2a6f99':'#c8324a'}">🎫 ${k.used}/${k.N}회 ${k.left?k.left+'회 남음':'다 썼어요'}</div>`)(packInfo(a)):''}${k?`<div class="kd">${k.em} ${esc(k.name)}</div>`:''}<div class="dd">${(a.days||[]).length?(a.days.slice().sort().map(i=>DOW[i]).join('·')):'요일 미정'}${a.time?' '+esc(a.time):''}</div>${a.start&&a.start>today()?`<div class="dd">🌱 ${fmt(a.start)}부터</div>`:''}${a.pause&&a.pause.from&&!(a.pause.to&&a.pause.to<today())?`<div class="dd" style="color:#8a6d3b">⏸️ ${fmt(a.pause.from)}부터 ${a.pause.to?fmt(a.pause.to)+'까지 ':''}쉬어요</div>`:''}<div class="dd">결강 ${ab.length} · 보강 완료 ${ab.filter(x=>status(x)==='done').length}</div>${a.tt?`<span class="ttb" data-tt="${a.id}">📷 시간표 보기</span>`:''}</button>`}).join('');
   h+=`<button class="acc add" id="addAc"><span>➕</span>학원 추가</button></div>`;
   if(!S.acads.length)h+=`<p class="note" style="margin-top:12px">👋 처음이죠? <b>학원 추가</b>를 눌러 다니는 학원을 넣어 주세요. 이름을 쓰면 귀여운 아이콘이 저절로 골라져요. 요일을 넣으면 달력에 원래 수업이 연하게 보여요.</p>`;
   h+=`</div>`;
@@ -663,7 +685,7 @@ $('#ov').onclick=e=>{if(e.target.id==='ov')closeSheet()};
 
 function openAc(id){
   const a=id?{...acOf(id)}:{id:uid(),name:'',ico:'⭐',color:COLORS[S.acads.length%COLORS.length],days:[],time:'',kid:kid!=='all'?kid:(S.kids[0]||{}).id,auto:true};
-  a.pay={day:'',amt:'',how:'',...(a.pay||{})};
+  a.pay={day:'',amt:'',how:'',...(a.pay||{})};if(a.pay.mode==='n'&&!a.pay.n)a.pay.n=10;
   const draw=()=>{
     let h=`<h2>${id?'✏️ 학원 고치기':'➕ 학원 추가'}<button class="x">✕</button></h2>
     <div class="prev" style="background:color-mix(in srgb,${a.color} 15%,#fff)"><span class="ic">${a.ico}</span><b class="j" style="font-size:19px">${esc(a.name)||'학원 이름'}</b></div>
@@ -680,8 +702,11 @@ function openAc(id){
     ${a.pause&&a.pause.from?`<p class="note">${a.pause.to?'':'끝나는 날을 비워 두면 다시 갈 때까지 계속 쉬어요. '}<button class="chip" id="fzx">▶️ 다시 다녀요 (쉬기 지우기)</button></p>`:''}
     <div class="lbl">⭐ 결강하면 보강이 있나요?</div><div class="chips"><button class="chip ${!a.noMk?'on':''}" data-nm="0">⭐ 보강 해 줘요</button><button class="chip ${a.noMk?'on':''}" data-nm="1">🚫 보강 없는 학원</button></div>
     ${a.noMk?'<p class="note">결강만 기록하고, 「보강 잡아야 해요」 알림에는 안 나와요.</p>':''}
-    <div class="lbl">💳 결제일 (선택) <span class="note">(달력에 💳로 보이고, 다가오면 알려 줘요)</span></div>
-    <div class="payrow"><span>매달</span><input class="inp" id="fpd" inputmode="numeric" maxlength="2" style="max-width:70px;text-align:center" value="${a.pay.day==='e'?'':esc(String(a.pay.day||''))}" placeholder="25"><span>일</span><button class="chip ${a.pay.day==='e'?'on':''}" id="fpe">말일</button>${a.pay.day?'<button class="chip" id="fpx">결제일 없음</button>':''}</div>
+    <div class="lbl">💳 결제 (선택) <span class="note">(달력에 💳로 보이고, 다가오면 알려 줘요)</span></div>
+    <div class="chips" style="margin-bottom:6px"><button class="chip ${a.pay.mode!=='n'?'on':''}" data-pmd="m">📅 매달 결제</button><button class="chip ${a.pay.mode==='n'?'on':''}" data-pmd="n">🎫 횟수로 결제</button></div>
+    ${a.pay.mode==='n'?`<div class="payrow"><input class="inp" id="fpn" inputmode="numeric" maxlength="2" style="max-width:70px;text-align:center" value="${esc(String(a.pay.n||10))}"><span>회마다 결제</span>${[4,8,10,12,20].map(n=>`<button class="chip ${+a.pay.n===n?'on':''}" data-pn="${n}">${n}회</button>`).join('')}</div>
+    <div class="payrow" style="margin-top:6px"><span>이번 회차 첫 수업</span><input class="inp" type="date" id="fpf" value="${a.pay.from||''}"></div>
+    <p class="note">이 날부터 수업 간 날(결강 빼고, 보강 더해서)을 세요. 다 쓰면 「결제했나요?」 알림이 떠요.${a.pay.prev?` <button class="chip" id="fpu">↩️ 방금 결제 되돌리기</button>`:''}</p>`:`<div class="payrow"><span>매달</span><input class="inp" id="fpd" inputmode="numeric" maxlength="2" style="max-width:70px;text-align:center" value="${a.pay.day==='e'?'':esc(String(a.pay.day||''))}" placeholder="25"><span>일</span><button class="chip ${a.pay.day==='e'?'on':''}" id="fpe">말일</button>${a.pay.day?'<button class="chip" id="fpx">결제일 없음</button>':''}</div>`}
     <div class="payrow" style="margin-top:6px"><input class="inp" id="fpa" value="${esc(a.pay.amt||'')}" placeholder="금액 예) 15만원" maxlength="20"><input class="inp" id="fph" value="${esc(a.pay.how||'')}" placeholder="방법 예) 카드, 이체" maxlength="20"></div>
     <div class="lbl">📷 시간표 사진 (선택)</div>
     <button class="ttph" id="ttp" style="${a._th||a.tt?`background-image:url(${a._th||a.tt.th});min-height:150px`:''}">${a._th||a.tt?'':'📷 시간표 사진 넣기<br><span class="note">학원에서 받은 시간표를 찍어서 넣어요</span>'}</button>
@@ -696,8 +721,13 @@ function openAc(id){
     $('#fs').onchange=e=>{const had=!!a.start;a.start=e.target.value||'';if(had!==!!a.start)draw()};
     const fsx=$('#fsx');if(fsx)fsx.onclick=()=>{a.start='';draw()};
     $('#fp').oninput=e=>a.place=e.target.value;
-    $('#fpd').oninput=e=>{const v=e.target.value.replace(/\D/g,'');e.target.value=v;const was=a.pay.day==='e';a.pay.day=v?String(Math.min(31,Math.max(1,+v))):'';if(was||(!!v)!==!!$('#fpx')){const p=e.target.selectionStart;draw();$('#fpd').focus();$('#fpd').setSelectionRange(p,p)}};
-    $('#fpe').onclick=()=>{a.pay.day=a.pay.day==='e'?'':'e';draw()};
+    document.querySelectorAll('[data-pmd]').forEach(b=>b.onclick=()=>{a.pay.mode=b.dataset.pmd==='n'?'n':'';if(a.pay.mode==='n'){a.pay.n=a.pay.n||10;a.pay.from=a.pay.from||a.start||today()}else{delete a.pay.mode}draw()});
+    document.querySelectorAll('[data-pn]').forEach(b=>b.onclick=()=>{a.pay.n=+b.dataset.pn;draw()});
+    if($('#fpn'))$('#fpn').oninput=e=>{const v=e.target.value.replace(/\D/g,'');e.target.value=v;if(+v>0)a.pay.n=Math.min(99,+v)};
+    if($('#fpu'))$('#fpu').onclick=()=>{a.pay.from=a.pay.prev;delete a.pay.prev;draw()};
+    if($('#fpf'))$('#fpf').onchange=e=>{a.pay.from=e.target.value||'';delete a.pay.prev};
+    if($('#fpd'))$('#fpd').oninput=e=>{const v=e.target.value.replace(/\D/g,'');e.target.value=v;const was=a.pay.day==='e';a.pay.day=v?String(Math.min(31,Math.max(1,+v))):'';if(was||(!!v)!==!!$('#fpx')){const p=e.target.selectionStart;draw();$('#fpd').focus();$('#fpd').setSelectionRange(p,p)}};
+    if($('#fpe'))$('#fpe').onclick=()=>{a.pay.day=a.pay.day==='e'?'':'e';draw()};
     const fpx=$('#fpx');if(fpx)fpx.onclick=()=>{a.pay.day='';draw()};
     $('#fpa').oninput=e=>a.pay.amt=e.target.value;
     $('#fph').oninput=e=>a.pay.how=e.target.value;
@@ -719,7 +749,8 @@ function openAc(id){
         if(prev&&prev.tt)delImg(prev.tt.img);a.tt={img:nid,th:a._th}}
       else if(a._rm&&prev&&prev.tt)delImg(prev.tt.img);
       delete a._big;delete a._th;delete a._rm;delete a._busy;
-      if(!a.pay.day&&!a.pay.amt&&!a.pay.how)delete a.pay;
+      if(a.pay.mode==='n'){a.pay.n=+a.pay.n||10;a.pay.day='';if(!a.pay.from)a.pay.from=a.start||today()}
+      if(a.pay.mode!=='n'&&!a.pay.day&&!a.pay.amt&&!a.pay.how)delete a.pay;_pk={};
       const i=S.acads.findIndex(x=>x.id===a.id);if(i>=0)S.acads[i]=a;else S.acads.push(a);
       closeSheet();toast(`${a.ico} ${a.name} ${id?'저장':'추가'}했어요`);render()};
     const dl=$('#dl');if(dl)dl.onclick=()=>{if(dl.dataset.c){S.acads=S.acads.filter(x=>x.id!==a.id);S.abs=S.abs.filter(x=>x.acad!==a.id);closeSheet();render()}else{dl.dataset.c=1;dl.textContent='한 번 더 누르면 결강·보강 기록까지 지워져요'}};
@@ -983,7 +1014,7 @@ async function copyTxt(t,msg){try{await navigator.clipboard.writeText(t);toast(m
 $('#kakao').onclick=openShare;
 
 /* ---------- 새 버전 자동 반영 ---------- */
-const APPVER='20261129b';
+const APPVER='20261202a';
 let verBusy=false;
 async function checkVer(auto){if(verBusy)return;verBusy=true;try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/const APPVER='([^']+)'/);
   if(m&&m[1]!==APPVER){if(auto&&($('#ov').classList.contains('on')||document.activeElement?.tagName==='INPUT'))return;await new Promise(r=>setTimeout(r,900));location.reload();return true}}catch(e){}finally{verBusy=false}return false}
