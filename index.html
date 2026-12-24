@@ -349,7 +349,7 @@ function payOn(s){const d=pd(s);return visAcads().filter(a=>payDate(a,d.getFullY
 const isPack=a=>!!(a.pay&&a.pay.mode==='n');
 let _pk={};
 function packInfo(a){if(!isPack(a))return null;const p=a.pay,N=Math.max(1,+p.n||10),from=p.from||a.start||today();
-  const key=a.id+'|'+from+'|'+N+'|'+today()+'|'+(p.w||1)+(p.wf||'')+'|'+(p.off||0);if(_pk[key])return _pk[key];
+  const key=a.id+'|'+from+'|'+N+'|'+today()+'|'+(p.w||1)+(p.wf||'')+'|'+(p.off||0)+'|'+JSON.stringify(p.dw||{});if(_pk[key])return _pk[key];
   const M=S.moves||[],AB=S.abs.filter(x=>x.acad===a.id),mk=mkList(AB).map(o=>o.d),L=[];
   const off=+p.off||0,put=d=>{for(let j=0;j<packW(a,d);j++)L.push(d)};
   for(let i=0;i<500&&L.length<=N+off;i++){const d=addDays(from,i);
@@ -361,7 +361,7 @@ function packInfo(a){if(!isPack(a))return null;const p=a.pay,N=Math.max(1,+p.n||
   const t=today(),used=L.filter(d=>d<=t).length;
   return _pk[key]={N,from,L:L.slice(0,N),used:Math.min(used,N),over:Math.max(0,used-N),left:Math.max(0,N-used),last:L[N-1]||'',due:L[N]||''}}
 /* 🎫 한 번에 여러 회: a.pay.w(회) · a.pay.wf(이 날부터) · a.pay.off(새 회차가 지난 회차 마지막 날 중간에서 시작할 때 앞에서 뺄 회수) */
-function packW(a,d){const p=a.pay||{};return (+p.w>1&&(!p.wf||d>=p.wf))?+p.w:1}
+function packW(a,d){const p=a.pay||{};if(p.dw&&+p.dw[d])return +p.dw[d];return (+p.w>1&&(!p.wf||d>=p.wf))?+p.w:1}
 function packPay(a){const k=packInfo(a);a.pay.prev=a.pay.from||'';a.pay.prevOff=a.pay.off||0;
   if(k.last&&k.due===k.last){let c=0;for(let i=k.L.length-1;i>=0&&k.L[i]===k.last;i--)c++;a.pay.from=k.last;a.pay.off=c}
   else{a.pay.from=k.last?addDays(k.last,1):today();delete a.pay.off}_pk={};toast(`💳 ${a.name} 새 ${k.N}회 시작!`)}
@@ -484,6 +484,8 @@ function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
   rg.forEach(a=>h+=a.mv&&a.mv.to===a.mv.from?`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>⏰ 이 날만 <b>${esc(a.mv.time)}</b></div><div class="mvn">원래 ${a.time?esc(a.time):'시간'}</div></div><div class="acts"><button class="sbtn" data-tm2="${a.mv.id}">⏰ 시간 고치기</button><button class="sbtn gr" data-un="${a.mv.id}">↩️ 원래대로</button></div></div>`
     :a.mv?`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>🔀 옮긴 수업${(a.mv.time||a.time)?' · '+esc(a.mv.time||a.time):''}</div><div class="mvn">원래 ${fmt(a.mv.from)} 수업</div></div><div class="acts"><button class="sbtn" data-mv2="${a.mv.id}">🔀 다시 옮기기</button><button class="sbtn gr" data-un="${a.mv.id}">↩️ 원래대로</button></div></div>`
     :`<div class="item" style="--c:${a.color};opacity:.85"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>원래 수업${timeOf(a,pd(d).getDay())?' · '+esc(timeOf(a,pd(d).getDay())):''}${packNo(a,d)?` · 🎫 ${packNo(a,d)}/${packInfo(a).N}회째`:''}</div></div><div class="acts"><button class="sbtn" data-tm="${a.id}">⏰ 시간만</button><button class="sbtn" data-mv="${a.id}">🔀 다른 날로</button><button class="sbtn gr" data-q="${a.id}">못 가요</button></div></div>`);
+  visAcads().filter(isPack).forEach(a=>{if(!packNo(a,d)&&!rg.some(r=>r.id===a.id))return;const c=packW(a,d),od=!!(a.pay.dw&&a.pay.dw[d]);
+    h+=`<div class="payrow pwd" style="margin:4px 0 8px;flex-wrap:wrap">🎫 ${a.ico} ${esc(a.name)} 이 날은${[1,2,3].map(n=>`<button class="chip ${c===n?'on':''}" data-pwd="${a.id}|${n}">${n}회</button>`).join('')}빠져요${od?' <small style="color:var(--sub)">(이 날만 바꿈)</small>':''}</div>`});
   payOn(d).forEach(a=>{if(isPack(a)){const k=packInfo(a);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 새 ${k.N}회 결제 예상${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div><div class="mvn">지금 ${k.N}회권 ${k.used}/${k.N}회 · 마지막 ${fmt(k.last)}</div></div><button class="sbtn y" data-pk="${a.id}">✅ 결제했어요</button></div>`;return}const pdn=isPaid(a,d);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 결제일${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div>${pdn?'<div class="mvn" style="color:#2f9a55">✅ 이번 달 결제 끝</div>':''}</div><button class="sbtn ${pdn?'gr':'y'}" data-pay="${a.id}">${pdn?'↩️ 안 했어요':'✅ 결제했어요'}</button></div>`});
   movedAway(d).forEach(({m,a})=>h+=`<div class="item" style="--c:${a.color};opacity:.6"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div class="mvn">🔀 ${fmt(m.to)}${m.time?' '+esc(m.time):''}로 옮겼어요</div></div><button class="sbtn gr" data-un="${m.id}">↩️ 원래대로</button></div>`);
   box.innerHTML=h;
@@ -496,6 +498,8 @@ function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
   box.querySelectorAll('[data-mv2]').forEach(b=>b.onclick=()=>{const m=S.moves.find(x=>x.id===b.dataset.mv2);if(m)openMove(m.acad,m.from,m)});
   box.querySelectorAll('[data-un]').forEach(b=>b.onclick=()=>{const m=S.moves.find(x=>x.id===b.dataset.un);S.moves=S.moves.filter(x=>x.id!==b.dataset.un);toast('↩️ 원래 날짜로 돌렸어요');render();if(m&&$('#ov').classList.contains('on'))openDay(d)});
   box.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{const a=acOf(b.dataset.pay),k=ymOf(d);a.paid=a.paid||[];if(a.paid.includes(k)){a.paid=a.paid.filter(x=>x!==k);toast('↩️ 결제 표시를 지웠어요')}else{a.paid.push(k);a.paid=a.paid.slice(-24);toast(`💳 ${a.name} ${+k.slice(5)}월 결제 끝!`)}render();if($('#ov').classList.contains('on'))openDay(d)});
+  box.querySelectorAll('[data-pwd]').forEach(b=>b.onclick=()=>{const [id,n]=b.dataset.pwd.split('|'),a=acOf(id);if(!a||!isPack(a))return;const p=a.pay;p.dw=p.dw||{};delete p.dw[d];
+    const base=packW(a,d);if(+n!==base)p.dw[d]=+n;if(!Object.keys(p.dw).length)delete p.dw;_pk={};toast(`🎫 ${a.name} ${fmt(d)} ${n}회 차감`);render();if($('#ov').classList.contains('on'))openDay(d)});
   bindPk(box,d);
   bindItems(box);
 }
@@ -712,7 +716,7 @@ function openAc(id){
     <div class="chips" style="margin-bottom:6px"><button class="chip ${a.pay.mode!=='n'?'on':''}" data-pmd="m">📅 매달 결제</button><button class="chip ${a.pay.mode==='n'?'on':''}" data-pmd="n">🎫 횟수로 결제</button></div>
     ${a.pay.mode==='n'?`<div class="payrow"><input class="inp" id="fpn" inputmode="numeric" maxlength="2" style="max-width:70px;text-align:center" value="${esc(String(a.pay.n||10))}"><span>회마다 결제</span>${[4,8,10,12,20].map(n=>`<button class="chip ${+a.pay.n===n?'on':''}" data-pn="${n}">${n}회</button>`).join('')}</div>
     <div class="payrow" style="margin-top:6px"><span>이번 회차 첫 수업</span><input class="inp" type="date" id="fpf" value="${a.pay.from||''}"></div>
-    <div class="payrow" style="margin-top:6px"><span>한 번 가면</span>${[1,2,3].map(n=>`<button class="chip ${(+a.pay.w||1)===n?'on':''}" data-pw="${n}">${n}회</button>`).join('')}<span>빠져요</span></div>
+    <div class="payrow" style="margin-top:6px"><span>한 번 가면</span>${[1,2,3].map(n=>`<button class="chip ${(+a.pay.w||1)===n?'on':''}" data-pw="${n}">${n}회</button>`).join('')}<span>빠져요</span></div><div class="mvn" style="margin-top:4px">날마다 다르면 📅 달력에서 그 날을 눌러 「이 날은 1회/2회」로 바꿔요</div>
     ${+a.pay.w>1?`<div class="payrow" style="margin-top:6px"><input class="inp" type="date" id="fpwf" value="${a.pay.wf||''}"><span>부터 ${a.pay.w}회씩</span></div>`:''}
     <p class="note">이 날부터 수업 간 날(결강 빼고, 보강 더해서)을 세요. 다 쓰면 「결제했나요?」 알림이 떠요.${a.pay.prev?` <button class="chip" id="fpu">↩️ 방금 결제 되돌리기</button>`:''}</p>`:`<div class="payrow"><span>매달</span><input class="inp" id="fpd" inputmode="numeric" maxlength="2" style="max-width:70px;text-align:center" value="${a.pay.day==='e'?'':esc(String(a.pay.day||''))}" placeholder="25"><span>일</span><button class="chip ${a.pay.day==='e'?'on':''}" id="fpe">말일</button>${a.pay.day?'<button class="chip" id="fpx">결제일 없음</button>':''}</div>`}
     <div class="payrow" style="margin-top:6px"><input class="inp" id="fpa" value="${esc(a.pay.amt||'')}" placeholder="금액 예) 15만원" maxlength="20"><input class="inp" id="fph" value="${esc(a.pay.how||'')}" placeholder="방법 예) 카드, 이체" maxlength="20"></div>
@@ -1024,7 +1028,7 @@ async function copyTxt(t,msg){try{await navigator.clipboard.writeText(t);toast(m
 $('#kakao').onclick=openShare;
 
 /* ---------- 새 버전 자동 반영 ---------- */
-const APPVER='20261223a';
+const APPVER='20261224a';
 let verBusy=false;
 async function checkVer(auto){if(verBusy)return;verBusy=true;try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/const APPVER='([^']+)'/);
   if(m&&m[1]!==APPVER){if(auto&&($('#ov').classList.contains('on')||document.activeElement?.tagName==='INPUT'))return;await new Promise(r=>setTimeout(r,900));location.reload();return true}}catch(e){}finally{verBusy=false}return false}
