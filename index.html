@@ -342,7 +342,7 @@ const kidOf=id=>S.kids.find(k=>k.id===id);
 const suggest=n=>{for(const[r,e]of KW)if(r.test(n))return e;return null};
 /* 💳 결제일: a.pay={day:1~31|'e'(말일),amt,how}, a.paid=['2026-10',…] */
 const ymOf=s=>s.slice(0,7);
-function payDate(a,y,m){const p=a.pay;if(!p||p.mode==='n'||!p.day)return null;const last=new Date(y,m+1,0).getDate();const d=p.day==='e'?last:Math.min(+p.day,last);const r=y+'-'+pad(m+1)+'-'+pad(d);return paused(a,r)?null:r}
+function payDate(a,y,m){const p=a.pay;if(!p||p.mode==='n'||!p.day)return null;const last=new Date(y,m+1,0).getDate();const d=p.day==='e'?last:Math.min(+p.day,last);const r=y+'-'+pad(m+1)+'-'+pad(d);return (paused(a,r)||(a.noPay||[]).includes(ymOf(r)))?null:r}
 function payOn(s){const d=pd(s);return visAcads().filter(a=>payDate(a,d.getFullYear(),d.getMonth())===s||(isPack(a)&&(packInfo(a)||{}).due===s))}
 /* 🎫 횟수권: a.pay={mode:'n',n:10,from:'이번 회차 첫 수업 날',amt,how,prev:되돌리기용 옛 from}
    수업 1회 = 정규 수업(옮긴 수업 포함, 결강한 날 빼기) + 보강 간 날 */
@@ -469,7 +469,7 @@ function miniPend(){const A=visAbs(),n=A.filter(x=>status(x)==='wait').length;
   const late=P.filter(x=>x.s<t),up=P.filter(x=>x.s>=t);
   if(late.length)h+=`<div class="soon pay late">💳 결제했나요? · `+late.map(({a,s})=>`<span>${a.ico} ${esc(a.name)} <b>${fmt(s)}</b></span>`).join('')+` <button class="sbtn" data-payd="${late[0].s}">확인하기</button></div>`;
   if(up.length)h+=`<div class="soon pay">💳 곧 결제 · `+up.map(({a,s})=>`<span>${a.ico} ${esc(a.name)} <b>${fmt(s)}</b> ${dday(s)}${a.pay.amt?' · '+esc(a.pay.amt):''}</span>`).join('')+`</div>`;
-  visAcads().filter(isPack).forEach(a=>{const k=packInfo(a);
+  visAcads().filter(isPack).forEach(a=>{if(paused(a,today()))return;const k=packInfo(a);
     if(k.left===0)h+=`<div class="soon pay late">🎫 ${a.ico} ${esc(a.name)} ${k.N}회 다 썼어요${k.over?` <small>(+${k.over}회 더 감)</small>`:''} · 결제했나요? <button class="sbtn" data-pk="${a.id}">✅ 결제했어요</button></div>`;
     else if(k.left<=2)h+=`<div class="soon pay">🎫 곧 결제 · ${a.ico} ${esc(a.name)} <b>${k.left}회 남음</b> (${k.used}/${k.N})${k.due?' · 다음 결제 '+fmt(k.due)+' 예상':''}${a.pay.amt?' · '+esc(a.pay.amt):''}</div>`});
   if(soon.length)h+=`<div class="soon">⭐ 곧 보강 · `+soon.map(o=>`<span>${soonSpan(o)}</span>`).join('')+`</div>`;
@@ -486,7 +486,7 @@ function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
     :`<div class="item" style="--c:${a.color};opacity:.85"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>원래 수업${timeOf(a,pd(d).getDay())?' · '+esc(timeOf(a,pd(d).getDay())):''}${packNo(a,d)?` · 🎫 ${packNo(a,d)}/${packInfo(a).N}회째`:''}</div></div><div class="acts"><button class="sbtn" data-tm="${a.id}">⏰ 시간만</button><button class="sbtn" data-mv="${a.id}">🔀 다른 날로</button><button class="sbtn gr" data-q="${a.id}">못 가요</button></div></div>`);
   visAcads().filter(isPack).forEach(a=>{if(!packNo(a,d)&&!rg.some(r=>r.id===a.id))return;const c=packW(a,d),od=!!(a.pay.dw&&a.pay.dw[d]);
     h+=`<div class="payrow pwd" style="margin:4px 0 8px;flex-wrap:wrap">🎫 ${a.ico} ${esc(a.name)} 이 날은${[1,2,3].map(n=>`<button class="chip ${c===n?'on':''}" data-pwd="${a.id}|${n}">${n}회</button>`).join('')}빠져요${od?' <small style="color:var(--sub)">(이 날만 바꿈)</small>':''}</div>`});
-  payOn(d).forEach(a=>{if(isPack(a)){const k=packInfo(a);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 새 ${k.N}회 결제 예상${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div><div class="mvn">지금 ${k.N}회권 ${k.used}/${k.N}회 · 마지막 ${fmt(k.last)}</div></div><button class="sbtn y" data-pk="${a.id}">✅ 결제했어요</button></div>`;return}const pdn=isPaid(a,d);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 결제일${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div>${pdn?'<div class="mvn" style="color:#2f9a55">✅ 이번 달 결제 끝</div>':''}</div><button class="sbtn ${pdn?'gr':'y'}" data-pay="${a.id}">${pdn?'↩️ 안 했어요':'✅ 결제했어요'}</button></div>`});
+  payOn(d).forEach(a=>{if(isPack(a)){const k=packInfo(a);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 새 ${k.N}회 결제 예상${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div><div class="mvn">지금 ${k.N}회권 ${k.used}/${k.N}회 · 마지막 ${fmt(k.last)}</div></div><button class="sbtn y" data-pk="${a.id}">✅ 결제했어요</button></div>`;return}const pdn=isPaid(a,d);h+=`<div class="item" style="--c:${a.color}"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div>💳 결제일${a.pay.amt?' · <b>'+esc(a.pay.amt)+'</b>':''}${a.pay.how?' · '+esc(a.pay.how):''}</div>${pdn?'<div class="mvn" style="color:#2f9a55">✅ 이번 달 결제 끝</div>':''}</div><div class="acts"><button class="sbtn ${pdn?'gr':'y'}" data-pay="${a.id}">${pdn?'↩️ 안 했어요':'✅ 결제했어요'}</button>${pdn?'':`<button class="sbtn gr" data-npay="${a.id}">🚫 이번 달 결제 없어요</button>`}</div></div>`});
   movedAway(d).forEach(({m,a})=>h+=`<div class="item" style="--c:${a.color};opacity:.6"><div class="ic">${a.ico}</div><div class="tx"><b>${esc(a.name)}</b>${kidTag(a)}<div class="mvn">🔀 ${fmt(m.to)}${m.time?' '+esc(m.time):''}로 옮겼어요</div></div><button class="sbtn gr" data-un="${m.id}">↩️ 원래대로</button></div>`);
   box.innerHTML=h;
   box.querySelector('[data-a=ab]').onclick=()=>openAbs(null,{date:d});
@@ -498,6 +498,7 @@ function renderDay(box,dd){const d=dd||selDay||today();box=box||$('#dayCard');
   box.querySelectorAll('[data-mv2]').forEach(b=>b.onclick=()=>{const m=S.moves.find(x=>x.id===b.dataset.mv2);if(m)openMove(m.acad,m.from,m)});
   box.querySelectorAll('[data-un]').forEach(b=>b.onclick=()=>{const m=S.moves.find(x=>x.id===b.dataset.un);S.moves=S.moves.filter(x=>x.id!==b.dataset.un);toast('↩️ 원래 날짜로 돌렸어요');render();if(m&&$('#ov').classList.contains('on'))openDay(d)});
   box.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{const a=acOf(b.dataset.pay),k=ymOf(d);a.paid=a.paid||[];if(a.paid.includes(k)){a.paid=a.paid.filter(x=>x!==k);toast('↩️ 결제 표시를 지웠어요')}else{a.paid.push(k);a.paid=a.paid.slice(-24);toast(`💳 ${a.name} ${+k.slice(5)}월 결제 끝!`)}render();if($('#ov').classList.contains('on'))openDay(d)});
+  box.querySelectorAll('[data-npay]').forEach(b=>b.onclick=()=>{const a=acOf(b.dataset.npay),k=ymOf(d);a.noPay=(a.noPay||[]).filter(x=>x!==k);a.noPay.push(k);a.noPay=a.noPay.slice(-24);toast(`🚫 ${a.name} ${+k.slice(5)}월은 결제 없음 · 학원 설정에서 되돌릴 수 있어요`);render();if($('#ov').classList.contains('on'))openDay(d)});
   box.querySelectorAll('[data-pwd]').forEach(b=>b.onclick=()=>{const [id,n]=b.dataset.pwd.split('|'),a=acOf(id);if(!a||!isPack(a))return;const p=a.pay;p.dw=p.dw||{};delete p.dw[d];
     const base=packW(a,d);if(+n!==base)p.dw[d]=+n;if(!Object.keys(p.dw).length)delete p.dw;_pk={};toast(`🎫 ${a.name} ${fmt(d)} ${n}회 차감`);render();if($('#ov').classList.contains('on'))openDay(d)});
   bindPk(box,d);
@@ -708,7 +709,7 @@ function openAc(id){
     <div class="lbl">🔢 한 달에 몇 번? <span class="note">(넘치는 날은 달력에 안 나와요)</span></div><div class="chips">${[0,4,8,12].map(n=>`<button class="chip ${(a.perM||0)===n?'on':''}" data-pm="${n}">${n?'월 '+n+'회':'정해진 횟수 없음'}</button>`).join('')}</div>
     ${a.perM?`<p class="note">예) 월 ${a.perM}회 · 요일 수업이 ${a.perM}번을 넘는 달은 ${a.perM+1}번째부터 쉬는 날로 봐요.</p>`:''}
     <div class="lbl">🌱 처음 가는 날 (선택) <span class="note">(이 날 전에는 달력에 안 보여요)</span></div><div class="payrow"><input class="inp" type="date" id="fs" value="${a.start||''}">${a.start?'<button class="chip" id="fsx">처음부터 다녔어요</button>':''}</div>
-    <div class="lbl">⏸️ 잠시 쉬기 (선택) <span class="note">(이 동안은 달력에 수업·결제일이 안 나와요)</span></div><div class="payrow"><input class="inp" type="date" id="fz1" value="${(a.pause||{}).from||''}"><span>~</span><input class="inp" type="date" id="fz2" value="${(a.pause||{}).to||''}"></div>
+    <div class="lbl">⏸️ 잠시 쉬기 (선택) <span class="note">(이 동안은 달력에 수업·결제일이 안 나와요 · 쉬기 전 결제일이 남으면 그 날을 눌러 「결제 없어요」)</span></div><div class="payrow"><input class="inp" type="date" id="fz1" value="${(a.pause||{}).from||''}"><span>~</span><input class="inp" type="date" id="fz2" value="${(a.pause||{}).to||''}"></div>
     ${a.pause&&a.pause.from?`<p class="note">${a.pause.to?'':'끝나는 날을 비워 두면 다시 갈 때까지 계속 쉬어요. '}<button class="chip" id="fzx">▶️ 다시 다녀요 (쉬기 지우기)</button></p>`:''}
     <div class="lbl">⭐ 결강하면 보강이 있나요?</div><div class="chips"><button class="chip ${!a.noMk?'on':''}" data-nm="0">⭐ 보강 해 줘요</button><button class="chip ${a.noMk?'on':''}" data-nm="1">🚫 보강 없는 학원</button></div>
     ${a.noMk?'<p class="note">결강만 기록하고, 「보강 잡아야 해요」 알림에는 안 나와요.</p>':''}
@@ -719,6 +720,7 @@ function openAc(id){
     <div class="payrow" style="margin-top:6px"><span>한 번 가면</span>${[1,2,3].map(n=>`<button class="chip ${(+a.pay.w||1)===n?'on':''}" data-pw="${n}">${n}회</button>`).join('')}<span>빠져요</span></div><div class="mvn" style="margin-top:4px">날마다 다르면 📅 달력에서 그 날을 눌러 「이 날은 1회/2회」로 바꿔요</div>
     ${+a.pay.w>1?`<div class="payrow" style="margin-top:6px"><input class="inp" type="date" id="fpwf" value="${a.pay.wf||''}"><span>부터 ${a.pay.w}회씩</span></div>`:''}
     <p class="note">이 날부터 수업 간 날(결강 빼고, 보강 더해서)을 세요. 다 쓰면 「결제했나요?」 알림이 떠요.${a.pay.prev?` <button class="chip" id="fpu">↩️ 방금 결제 되돌리기</button>`:''}</p>`:`<div class="payrow"><span>매달</span><input class="inp" id="fpd" inputmode="numeric" maxlength="2" style="max-width:70px;text-align:center" value="${a.pay.day==='e'?'':esc(String(a.pay.day||''))}" placeholder="25"><span>일</span><button class="chip ${a.pay.day==='e'?'on':''}" id="fpe">말일</button>${a.pay.day?'<button class="chip" id="fpx">결제일 없음</button>':''}</div>`}
+    ${(a.noPay||[]).length&&a.pay.mode!=='n'?`<div class="chips" style="margin-top:6px"><span class="note">🚫 결제 없는 달:</span>${a.noPay.map(k=>`<button class="chip" data-npx="${k}">${k.slice(0,4)}년 ${+k.slice(5)}월 ✕</button>`).join('')}</div>`:''}
     <div class="payrow" style="margin-top:6px"><input class="inp" id="fpa" value="${esc(a.pay.amt||'')}" placeholder="금액 예) 15만원" maxlength="20"><input class="inp" id="fph" value="${esc(a.pay.how||'')}" placeholder="방법 예) 카드, 이체" maxlength="20"></div>
     <div class="lbl">📷 시간표 사진 (선택)</div>
     <button class="ttph" id="ttp" style="${a._th||a.tt?`background-image:url(${a._th||a.tt.th});min-height:150px`:''}">${a._th||a.tt?'':'📷 시간표 사진 넣기<br><span class="note">학원에서 받은 시간표를 찍어서 넣어요</span>'}</button>
@@ -742,6 +744,7 @@ function openAc(id){
     if($('#fpwf'))$('#fpwf').onchange=e=>{a.pay.wf=e.target.value||'';_pk={}};
     if($('#fpd'))$('#fpd').oninput=e=>{const v=e.target.value.replace(/\D/g,'');e.target.value=v;const was=a.pay.day==='e';a.pay.day=v?String(Math.min(31,Math.max(1,+v))):'';if(was||(!!v)!==!!$('#fpx')){const p=e.target.selectionStart;draw();$('#fpd').focus();$('#fpd').setSelectionRange(p,p)}};
     if($('#fpe'))$('#fpe').onclick=()=>{a.pay.day=a.pay.day==='e'?'':'e';draw()};
+    document.querySelectorAll('[data-npx]').forEach(b=>b.onclick=()=>{a.noPay=(a.noPay||[]).filter(x=>x!==b.dataset.npx);if(!a.noPay.length)delete a.noPay;draw()});
     const fpx=$('#fpx');if(fpx)fpx.onclick=()=>{a.pay.day='';draw()};
     $('#fpa').oninput=e=>a.pay.amt=e.target.value;
     $('#fph').oninput=e=>a.pay.how=e.target.value;
@@ -1028,7 +1031,7 @@ async function copyTxt(t,msg){try{await navigator.clipboard.writeText(t);toast(m
 $('#kakao').onclick=openShare;
 
 /* ---------- 새 버전 자동 반영 ---------- */
-const APPVER='20261224a';
+const APPVER='20261225a';
 let verBusy=false;
 async function checkVer(auto){if(verBusy)return;verBusy=true;try{const r=await fetch(location.pathname+'?vc='+Date.now(),{cache:'no-store'});const t=await r.text();const m=t.match(/const APPVER='([^']+)'/);
   if(m&&m[1]!==APPVER){if(auto&&($('#ov').classList.contains('on')||document.activeElement?.tagName==='INPUT'))return;await new Promise(r=>setTimeout(r,900));location.reload();return true}}catch(e){}finally{verBusy=false}return false}
